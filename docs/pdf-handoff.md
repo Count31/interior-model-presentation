@@ -1,0 +1,35 @@
+# 带图层矢量 PDF：读图与白模
+
+PDF 图层提取、墙体与家具识别、白模渲染、叠图和截图工具都内置在 `pdf-white/`，采用已验收的 CAD 白模代码，保留其 MIT 许可。使用时不另加载其他技能，不启动 CAD 软件，也不要求 DWG 或 DXF。
+
+1. 用 `python <技能>/pdf-white/scripts/prepare_pdf.py <输入.pdf> <项目>/source/<层>-vectors.json --page <从1开始的页码>`。第一次生成矢量和指纹，下次相同源文件、页码、提取器和输出校验值直接复用。命令只回 `box`、`rotation`、图层计数及路径；需要看图时才开目标页或局部。返回 2 表示没有可用命名矢量图层，不能把 `_default` 当结构或家具层。普通 PDF 和扫描件请补保留图层、可选中的矢量 PDF。
+2. 用实际图层名分别标结构、窗、门、家具、柜体、设备、楼梯和绿植。矢量是未乘页旋转的 PDF 页坐标，`rotation` 另报；同一变换只应用一次。按图纸尺寸和至少三个独立特征核对比例、方向与镜像，统一 `+X` 图右、`+Z` 图下、`+Y` 向上。多层核对楼梯、电梯井、楼板孔和相接标高；不确定项保留待核。只有 PDF 时先确认建筑类型和原图中真实的外部区域，首层图模叠图后再扩全楼。
+3. **还提供 FBX/OBJ**：交接的是原图矢量、图层分类与图模叠合证据。可复用 `grid.mjs`（墙体轮廓、窗线）与 `furn.mjs`（家具占地与朝向候选）。已有模型保留；按同层实际几何排重补建后走 [模型路线](model-workflow.md)，不生成整套白模覆盖它。
+4. **只有 PDF**：编写 `reviewed-white-plan.json`。每层填确认的 `vectors`（相对该文件的位置）、原坐标 `origin`、每点换算米数 `scale`、`level`（`floor`、`slab0`、`ceil`）、实际 `layers`。`reviewed` 可给世界坐标的 `openings`（封合门洞以提板轮廓的线段）、`openingCuts`（确认的净口矩形）、门窗、楼梯、家具、灯位和标签；以 `pdf-white/templates/schema/white.schema.json` 为字段参考。不要把从平面不能确认的标高当施工尺寸。
+
+   ```json
+   {"title":"示例","typology":"flat","floors":[{"id":"1F","vectors":"1F-vectors.json","origin":[50,50],"scale":0.01,"level":{"floor":0,"slab0":-0.15,"ceil":2.8},"layers":{"walls":["实际墙图层名"],"windows":["实际窗图层名"],"furn":["实际家具图层名"]}}]}
+   ```
+
+   `reviewed.lights` 逐层填写，以照明／天花图的灯具符号为准。没有灯位图时，只可在建筑平面上明确可定位的功能点安排展示补光，并用 `inferred` 标明。每盏灯要有图号／页码和具体依据、换算后的 `[x,y,z]` 世界坐标（米），以及同一房间在图上的 `room` 轮廓 `[[x,z], ...]`。`channel` 可选 `fill`（环境）、`pool`（局部，默认）或 `wash`（洗墙）。例如：
+
+   ```json
+   {"lights":[{"position":[2,2.7,1.8],"room":[[0,0],[4,0],[4,5],[0,5]],"range":3,"intensity":1.2,"source":"plan","evidence":"L-01 一层照明图，客厅 D03"}]}
+   ```
+
+   确认灯位不在墙内、楼板孔洞或其他楼层。无资料时省略 `lights`，保留基础环境光；不自动从家具类别生成局部光，也不自动给窗户加暖光。
+
+5. 依次执行 `node <技能>/pdf-white/scripts/build_white.mjs <reviewed-white-plan.json> <白模目录>`、`node <技能>/pdf-white/scripts/validate_white.mjs <白模目录>/data/white.json` 和 `python <技能>/pdf-white/scripts/overlay_check.py <白模目录>/data/white.json <叠图.png> --cad <矢量.json> --origin <x,y> --cad-scale <米/点> --floor <层>`。在叠图中审查实墙、洞口、家具朝向、尺度和越界，处理低置信的候选；未闭合先修层映射或确认门口，不凭空造板。复杂多段或异形闭合件可在项目供给审核过的矢量构件，不拷贝旧项目的专用参数。
+6. `node <技能>/pdf-white/scripts/stage_white.mjs <白模目录>` 仅准备所需本地浏览器模块；`node <技能>/pdf-white/scripts/capture.mjs <白模目录> <截图目录>` 验收日间、夜间、顶视及多层爆炸视图。Chrome 不在常用位置时设置 `CHROME_PATH`。交付白模目录并用 `serve.mjs` 本地预览；该路线输出 `white.json`，不要走 GLB 的单 HTML 导出器。
+
+## 网页用平面图
+
+每层按源图审查最外侧轴线、轴号圆圈和轴标。仅去掉其外侧图框和空白，保留必要的标注和突出轴网的建筑构件；不可拿墙体或家具范围代替。先用真实图层名运行：
+
+```text
+python <技能>/scripts/render_plan.py <楼层.pdf> <项目>/data/<楼层>-plan.png --page 1 --axis-layer "实际轴线层" --axis-layer "实际轴号层"
+```
+
+轴网分成多个区域、存在突出构件或轴标不是矢量路径时，先审原图，再改用 `--clip 左 上 右 下`（未旋转的 PDF 页坐标，单位为点），记录所用页和边界；没有轴网时记录人工确认的保留范围。输出是有真实 Alpha 的 PNG。若 PDF 本身包含覆盖整页的实体纸色，在制图源中关闭它再导出 PDF。保留图中正常的图元填充。检查图纸四边的轴标完整，然后按 [项目数据](project-data.md) 在网页和离线版中载入。
+
+检查单层轴测和顶视是否在本层完成地面以上 1.5 m 裁切墙、门窗、家具和柜体，整栋、爆炸分层保留全高。逐层用夜景顶视叠合灯位图或建筑平面，检查光斑落在有依据的房间内。首次生成必须验收，后续只改有变化的可追溯数据。构件图层不明、仅一张平面或没有剖面时，按确认范围做，说明尚未验证的内容。

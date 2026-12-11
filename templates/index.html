@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eeede3">
+<title>空间叙事 · 交互方案</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/presentation.css">
+<script type="importmap">{"imports":{"three":"./lib/three/build/three.module.js","three/addons/":"./lib/three/examples/jsm/"}}</script>
+</head>
+<body>
+<main id="app">
+  <nav id="view-switch" aria-label="视图" hidden>
+    <button id="model-mode" type="button" aria-controls="viewport" aria-pressed="true">三维模型</button>
+    <button id="plan-mode" type="button" aria-controls="plan-view" aria-pressed="false">平面图</button>
+  </nav>
+  <section id="viewport" aria-label="可交互建筑模型">
+    <header class="brand"><p class="eyebrow">A STUDY OF SPACE</p><h1 id="project-title">空间叙事</h1><p id="project-subtitle">INTERIOR DESIGN · INTERACTIVE PRESENTATION</p></header>
+    <div class="north" aria-label="图面上方指示"><span>N</span><i id="north-needle"></i></div>
+    <div id="status" role="status" aria-live="polite">正在准备空间…</div>
+    <div class="space-caption"><span id="room-index">THE WHOLE</span><h2 id="space-name">整屋</h2><p id="space-en">HOVER A ROOM TO REVEAL IT</p></div>
+    <nav class="toolbar" aria-label="模型展示控制">
+      <button id="overview-button" type="button">全景</button><button id="top-button" type="button">顶视</button><span class="divider"></span>
+      <button id="color-button" type="button" aria-pressed="false">配色预览</button><button id="night-button" type="button" aria-pressed="false">夜景</button><button id="explode-button" type="button" aria-pressed="false" hidden>爆炸分层</button>
+    </nav>
+    <p class="gesture">拖动旋转 · 滚轮缩放 · 右键平移<span>点击空间，进入房间</span></p>
+  </section>
+  <section id="photo-view" aria-labelledby="photo-caption" hidden>
+    <header class="photo-heading">
+      <p id="photo-caption"></p>
+      <div class="photo-controls" role="group" aria-label="效果图缩放">
+        <button id="photo-zoom-out" type="button" aria-label="缩小效果图" disabled>−</button>
+        <button id="photo-zoom-reset" type="button" aria-label="复位效果图">100%</button>
+        <button id="photo-zoom-in" type="button" aria-label="放大效果图">+</button>
+      </div>
+    </header>
+    <div class="photo-stage"><img id="room-photo" alt="" draggable="false"></div>
+  </section>
+  <section id="plan-view" aria-labelledby="plan-title" hidden>
+    <header class="plan-heading">
+      <h2 id="plan-title">平面图</h2>
+      <label id="plan-floor-picker" hidden>楼层 <select id="plan-floor"></select></label>
+      <div class="photo-controls" role="group" aria-label="平面图缩放">
+        <button id="plan-zoom-out" type="button" aria-label="缩小平面图" disabled>−</button>
+        <button id="plan-zoom-reset" type="button" aria-label="复位平面图缩放" disabled>100%</button>
+        <button id="plan-zoom-in" type="button" aria-label="放大平面图" disabled>+</button>
+      </div>
+    </header>
+    <div id="plan-stage" tabindex="0" role="region" aria-label="平面图浏览区"><p id="plan-message" role="status" hidden></p><img id="plan-image" alt="" draggable="false" hidden></div>
+  </section>
+  <aside id="sidebar" aria-label="空间与材料资料">
+    <div class="sidebar-top"><span class="eyebrow">PROJECT INDEX</span><button id="return-button" type="button" hidden>← 返回整屋</button></div>
+    <section id="level-index" hidden><h2>楼层目录</h2><p class="muted">可在分层视图中比较各层，也可直接进入楼层。</p><div id="level-list"></div></section>
+    <section id="room-index-panel"><h2>空间目录</h2><p class="muted">选择一个空间，阅读其中的设计。</p><div id="room-list"></div></section>
+    <section id="room-detail" hidden><p id="detail-number" class="eyebrow"></p><h2 id="detail-name"></h2><p id="detail-en" class="english"></p><p id="detail-description"></p><div id="room-model-mini" hidden><div class="section-heading"><h3>空间缩略图</h3><span>3D VIEW</span></div><img id="mini-model" alt=""><button id="return-to-model" type="button">↗ 查看大模型</button></div><div class="section-heading"><h3>主要材料</h3><span>MAIN MATERIALS</span></div><div id="material-list"></div><div class="section-heading"><h3>空间效果图</h3><span>DESIGN VIEWS</span></div><div id="image-list"></div></section>
+    <footer><span class="footer-mark"></span><p>空间结构来自设计模型<br>展示模型采用插画式配色。</p></footer>
+  </aside>
+</main>
+<noscript>此交互汇报需要浏览器启用 JavaScript。</noscript>
+<script type="module" src="js/presentation.js"></script>
+<footer class="skill-credit" aria-label="技能署名">
+  <div class="skill-credit-links"><strong>伯珏的ai小屋</strong>
+    <a href="https://xhslink.cn/o/9KQS4VG0UHE" target="_blank" rel="noopener noreferrer" aria-label="小红书主页（新标签页）" title="小红书主页"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAACxklEQVR42u2XTUhUURTHf2+IUtNRw+8MokjFhW4UrbAQJAkkFEMFNRcKlZVCmxIsg4gRMvrARBcl0RQlJJKQVsLkIjIyMU3TqSiIRM38GM0cnWlanCeD+hBaNLOZ/+aee+577/zuOfe+y1UAHNGpUYABSAP0/F9ZgA6gQhk2mRU1+GsgANdqGkjSqTN3dXDUmAadmnZ3KU3ngpqvJ70ON8sD4AFwO8AGTa+iwEAHvB+CnBNrx43XIGYnpOVDWLDYy/o+BgNmOJAC58thwQqXauFtP4z+gL0J8OkrjE2sAwCgUwRktRLjICEObjfBtAWKsuF4oXP8aSdcboDqs9L38YYrlfB7AcovQIMBHrVBZc2qEvj6wMkiyD64NmhpIeRmiH00X9rFRfH3foC2F+Lr6oH2TrDMQe0dmf3MLDS3g7cXpO6B641w66HGGggLEYD0fWsBig5DSR6EBEkKAY4VQHwsdHbBE5P4XvUIzDKA1Sr2vRYZX1qCeiN8+aYBEOgv7dSMxrllgQA9TExKGt8Nir/eqF2+mxehuxX0frA1FO5eFX/eIWiqg+2RWgDqkTCpBTADvptlTbzpg6gdMPgRhj5rA9j/gM3u7C8uySQcDoiLgeJcDYCIUGnV1blC4z8leGgQZKVLPWN3QUGWNkBZFSRngmUWRsbETs6EnFL1CPLV2IZz89L2Dq79YN8Q7E8Gmw1edsONRgG63/Jvm345huZ/oOUZpO6GkVE4V+ZMHcDj5xC8Bex2aKyRLTVghsR4edbbS54rzoWcDDhjgO7+lZFOl0BkuNgLVo0S2GxwqgompmBbOPyahwetzrJU10F+pizWiFABLj0idqC/1NfPV/qbNsp7DsQPMDIOKYlSEqMzc4ojOtXhOYw8AB4AdwNY3BjfolMviu5Shw6oUC+KuOFyWqFThk1mIAlodlE5LGqsJGXYZP4LgojjQK7PdlUAAAAASUVORK5CYII=" width="18" height="18" alt=""></a>
+    <a href="https://v.douyin.com/11TVFyI8Kuo/" target="_blank" rel="noopener noreferrer" aria-label="抖音主页（新标签页）" title="抖音主页"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAC30lEQVR42s2XT0hUURTGf2/UEl3MW1ggxHhJCCFCd1JIDi3aCDVBtAhD2whCgksXyUy7WpRKu6Aco228MKWF1Lx2rXKgWbTRGScIqqn3JjRhzDktZtSZ5jnOX+uDA49777nfd887995zIQMFhAALkEMwI8u5S35YxLlm7YgwqpooZefb5EQ5/iGqXknKFiOdkmh6O2Ozr8Sgt5woVC8glN6SXVjrYunXSvZ3UWvorej+Qby0lexS2whkEfI/LHWO+ggQEfHPPhY6PP9OgIiIkU6J+vZp391R+xz4Cz6tiWjbCZZPnsOgt6C/9gJiXx2be2jFR3tBe2Npme2G7jPQ4QG3G+YXYS3uPHbuDXbsM7p/ENTxA6duPJB4bDRjuhsdDaVpqKSL2NNnhEk6uoWDBnPBGfzeq6ju09CjIBwrU0CHB5YWQHnwag34G5rxatnhrlME6eQm7/d1DxInaD7Aa7bho51u3Og0lSggh3yqoZlx19GKU8IkgUli337nJKwReSkojMCN66A8DLuO7JHbGzCzANMvM996ax0FXB4AwJ+78it3wYxgkmCGFcJ2so4Czvfh0xpRWvbvmBEwIwSJF026SuFy2nq72Q7wNgLAHT7WJQcKBdhJ9OTPvOvVJEGMX867pcB/o0oBa/HMAbSDoQso/Ziz96UBh1MoVqWA+UVskbwIqKlbKFryx/X3weQECtfeL7M3IBx1jlbJBUmHR7xb6wXX6nJ0VdT9e5lrdWlBSNmip5IS+pHYGzT7WgSfDOEp50p3aBwblWXre4GIaHpbAr83ZXhrQ/zbmxJNb+d0fhFRIxLlYrk1hXOH98kjKRnWuogaqWT1xSuiQCBwMHnowy55gK5KqqriA8bVWbGmn4ssr4plWXvhNt6JeG+L4BPBJ+N0VlTSadnHgV4sSxUtBOiin7a83WCzxRxxplkpO/NzESpHsU6TKFpE0VKL9+GL/+JxuiPCOETi0A75H6GAdEqzlkwtAAAAAElFTkSuQmCC" width="18" height="18" alt=""></a>
+    <a href="https://b23.tv/A8SnVpT" target="_blank" rel="noopener noreferrer" aria-label="B 站主页（新标签页）" title="B 站主页"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABpElEQVR42t3XwU7UUBQG4K8XIhujG01keAUTXalh64rRvREWLiDokscBg4tBE15AnJ1LVsaIIeMTzOjawGKISd3cJrW0MDWdaeBPmtyenv7/33PPbW+TNE21iflk70dpHLvo4jM28bsm9y28xVMcYAN/ikmh4uY1vMJdvEA/EtYR78d770SutbLEKgNzhfPlGiYy8eWSqk5s4AMOK0zc/g/xQ7yvY+AMKxUmPlWYuEi8GznPIdEbZOMbeIOXuI+bDTf8CY6xj+3MUGZgCR/xcEar7xueYxjik89SXNQ6wELA6xmLZ3iAzYDVwoU+OkgaPjqRO4/VRG8wjtOQoYOfU3rqRYxy5+NQEDdF8TLuhaBlTGJgJZZtFMeN5id6g/Rc7F+M4txlJexcwnlZflq3AosV40byr0QP5Dv3V9P5kxjYiERDrDedP0kTNo30yvXA9TdwdsE6bhr3irukgK+F4G5JYhNYwrtC7Hg+7tGe5ILdKX8R89gP2MFRC9P/HTsBYzyLG8VZ4ShWepytgiEeYwtfcDoF0dPIvYVHUVPS9t9x6++Bv1zdZF8MVV6JAAAAAElFTkSuQmCC" width="18" height="18" alt=""></a>
+  </div>
+  <p>此网页由免费公开源码的 Skill 生成。未经授权，禁止转卖该 Skill。</p>
+</footer>
+</body>
+</html>
