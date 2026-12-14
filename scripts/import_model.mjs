@@ -7,7 +7,8 @@ import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import {mergeGeometries,mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
-import {makeFurnitureBox,measureFurnitureBounds,simplifyFurniture,prepareFurnitureSimplifier,MAX_FURNITURE_TRIANGLES} from './simplify_furniture.mjs';
+import {pdfModel,pdfProject} from './pdf_model.mjs';
+import {SIMPLIFY_THRESHOLD,structureHint,makeFurnitureBox,measureFurnitureBounds,simplifyFurniture,prepareFurnitureSimplifier,MAX_FURNITURE_TRIANGLES} from './simplify_furniture.mjs';
 
 // Export geometry only: original textures are neither needed nor safe external dependencies.
 THREE.TextureLoader.prototype.load=function(){return new THREE.Texture();};
@@ -18,8 +19,11 @@ globalThis.FileReader=class{
 };
 const inspectOnly=process.argv[2]==='--inspect';
 const [input,outDir,configPath]=process.argv.slice(inspectOnly?3:2);
-assert(input&&outDir,'Usage: node import_model.mjs [--inspect] input.fbx projectDir [import.json]');
+assert(input&&outDir,'Usage: node import_model.mjs [--inspect] input.fbx|input.obj|white.json projectDir [import.json]');
 const cfg=configPath?JSON.parse(fs.readFileSync(configPath,'utf8')):{};
+const buf=fs.readFileSync(input);const inputHash=crypto.createHash('sha256').update(buf).digest('hex');
+const pdf=path.extname(input).toLowerCase()==='.json'?JSON.parse(buf.toString('utf8').replace(/^\uFEFF/,'')):null;
+const generated=pdf?pdfModel(pdf,cfg):null;
 const floorY=cfg.floorY??0,cutHeight=cfg.cutHeight??1.5;
 assert(Number.isFinite(floorY)&&cutHeight===1.5,'Invalid floorY or cutHeight (fixed at 1.5 m)');
 const multi=cfg.levels!==undefined;
@@ -35,19 +39,20 @@ function levelFor(id,name){
  assert(level,`Missing or unknown levelId for ${name}: ${id??'(missing)'}`);
  return level;
 }
-const proxyThreshold=cfg.boxProxyMinTriangles??1000;
-assert(proxyThreshold===false||(Number.isInteger(proxyThreshold)&&proxyThreshold>=12),'boxProxyMinTriangles must be false or an integer ≥ 12');
+const proxyThreshold=cfg.boxProxyMinTriangles===false?false:SIMPLIFY_THRESHOLD;
+if(cfg.boxProxyMinTriangles!=null && cfg.boxProxyMinTriangles!==proxyThreshold)console.warn('Ignoring legacy boxProxyMinTriangles: fixed at >1500 per mesh');
+const keep=new Set(cfg.keep??[]);
 const requested=cfg.boxProxies??[];
 if(!inspectOnly&&proxyThreshold!==false)await prepareFurnitureSimplifier();
 assert(Array.isArray(requested)&&requested.every(name=>typeof name==='string'&&name.trim()),'boxProxies must be an array of exact mesh names');
 const boxNames=new Set(requested),usedProxies=new Set();
 assert(boxNames.size===requested.length,'Duplicate boxProxies mesh name');
-const buf=fs.readFileSync(input);const inputHash=crypto.createHash('sha256').update(buf).digest('hex');
 const warnings=[];const warn=console.warn;console.warn=(...v)=>warnings.push(v.join(' '));
 let raw;
-try{if(path.extname(input).toLowerCase()==='.fbx')raw=new FBXLoader().parse(buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength),'');
+try{if(generated)raw=generated;
+else if(path.extname(input).toLowerCase()==='.fbx')raw=new FBXLoader().parse(buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength),'');
 else if(path.extname(input).toLowerCase()==='.obj')raw=new OBJLoader().parse(buf.toString('utf8'));
-else throw Error('Supported interchange inputs: FBX, OBJ. Convert other formats before importing.');}finally{console.warn=warn;}
+else throw Error('Supported interchange inputs: FBX, OBJ, reviewed white.json. Convert other formats before importing.');}finally{console.warn=warn;}
 raw.updateMatrixWorld(true);
 const unitScale=cfg.scale??(raw.userData.unitScaleFactor!==undefined?raw.userData.unitScaleFactor*.01:undefined);
 assert(Number.isFinite(unitScale)&&unitScale>0,'OBJ/unknown FBX units require an explicit scale');
@@ -62,7 +67,7 @@ if(inspectOnly){
   const bound=new THREE.Box3(),v=new THREE.Vector3();
   for(let i=0;i<positions.count;i++)bound.expandByPoint(v.fromBufferAttribute(positions,i).applyMatrix4(transform));
   const materials=(Array.isArray(o.material)?o.material:[o.material]).map(m=>m?.name??'');
-  meshes.push({name,sourceName:o.name,min:bound.min.toArray(),max:bound.max.toArray(),triangles:(o.geometry.index?.count??positions.count)/3,materials});
+  meshes.push({name,sourceName:o.name,...o.userData.spec,min:bound.min.toArray(),max:bound.max.toArray(),triangles:(o.geometry.index?.count??positions.count)/3,materials});
  });
  assert(meshes.length,'No mesh geometry found');
  const report=path.join(outDir,'source','model-inventory.json');fs.mkdirSync(path.dirname(report),{recursive:true});
@@ -78,26 +83,39 @@ function slice(geo,height){const pos=geo.attributes.position,idx=geo.index,segme
  }return segments;}
 raw.traverse(o=>{if(!o.isMesh)return;
  let name=o.name||'mesh';let j=1;while(used.has(name))name=`${o.name||'mesh'}_${j++}`;used.add(name);
- const override=cfg.objects?.[name]??cfg.objects?.[o.name]??{};
- if(override.kind==='ceiling'&&cfg.omitCeilings===true){omittedCeilings.push(name);return;}
+ const spec=pdf?o.userData.spec:null;
+ const override={...spec,...(cfg.objects?.[name]??cfg.objects?.[o.name])};
+ if(spec)assert(override.kind===spec.kind && override.levelId===spec.levelId,`PDF classification or level changed for ${name}`);
+ if(['window','frame','door-frame','mullion','sash','sill'].includes(override.kind))override.kind='window-frame';
+ if(['stair','stairs','slab'].includes(override.kind))override.kind='floor';
+ if(['opening','lintel','header'].includes(override.kind))override.kind='wall';
  const source=o.geometry,sourceTriangles=(source.index?.count??source.attributes.position.count)/3;
  const level=levelFor(multi?override.levelId:undefined,name);
- const sourceName=o.name;
  const transform=new THREE.Matrix4().multiplyMatrices(world,o.matrixWorld);
  const colorKey=override.colorKey||'base';
  const explicit=boxNames.has(name);
- const overThreshold=proxyThreshold!==false&&sourceTriangles>proxyThreshold;
- if(explicit)assert(override.kind==='furniture','Box proxy needs reviewed furniture: '+name);
- const proxy=explicit?'box':overThreshold&&override.kind==='furniture'&&override.keepGeometry!==true?'simplified':null;
  const mats=(Array.isArray(o.material)?o.material:[o.material]).map(m=>m?.name||'');
- let geo;
- if(proxy==='box'){
-  geo=makeFurnitureBox(measureFurnitureBounds(source,transform),transform);
-  geo.deleteAttribute('uv');
+ const labels=[name,override.label,...mats];
+ for(let p=o.parent;p&&p!==raw;p=p.parent)labels.push(p.name);
+ const structural=labels.some(label=>label && structureHint.test(label));
+ const locked=keep.has(name)||override.keepGeometry===true||spec?.keepGeometry===true||structural;
+ if(override.kind==='ceiling'&&cfg.omitCeilings===true&&!locked){omittedCeilings.push(name);return;}
+ const overThreshold=sourceTriangles>SIMPLIFY_THRESHOLD;
+ const eligible=proxyThreshold!==false&&overThreshold&&override.kind==='furniture'&&!locked;
+ if(explicit){
   usedProxies.add(name);
- }else if(proxy==='simplified'){
+  if(!eligible)warnings.push(`Ignored ineligible box proxy: ${name}`);
+ }
+ let proxy=null,geo;
+ if(eligible&&explicit){
+  geo=makeFurnitureBox(measureFurnitureBounds(source,transform),transform);
+  geo.deleteAttribute('uv');proxy='box';
+ }else if(eligible){
   geo=simplifyFurniture(source,transform,name);
- }else{
+  if(geo)proxy='simplified';
+  else warnings.push(`Preserved geometry after failed shape check: ${name}`);
+ }
+ if(!geo){
   geo=source.clone().applyMatrix4(o.matrixWorld).applyMatrix4(world);
   for(const a of Object.keys(geo.attributes))if(!['position','normal'].includes(a))geo.deleteAttribute(a);
   if(!geo.attributes.normal)geo.computeVertexNormals();geo.clearGroups();geo=mergeVertices(geo,1e-6);
@@ -110,11 +128,15 @@ raw.traverse(o=>{if(!o.isMesh)return;
   if(sz.y<.15&&sz.x*sz.z>8&&b.max.y-level.floorY<.25)kind='floor';
   else if(sz.y>2.7&&b.min.y-level.floorY<.05&&count<300&&mats.some(m=>/墙面/.test(m)))kind='wall';
  }
- const classification=overThreshold||proxy?{sourceTriangles,...proxy?{proxy}:{highMeshReason:override.keepGeometry===true?'keep-geometry':override.kind?'structural':'needs-classification'}}:{};
+ assert(count>0 && [...b.min.toArray(),...b.max.toArray()].every(Number.isFinite),`Empty or invalid geometry: ${name}`);
+ const classification={sourceTriangles,...locked&&{protectedGeometry:true},...proxy?{proxy}:overThreshold?{highMeshReason:!override.kind?'needs-classification':locked?'keep-geometry':eligible?'preserved-bounds':override.kind==='furniture'?'disabled':'structural'}:{}};
  const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:'#dedbd1',roughness:1}));mesh.name=name;mesh.userData={sourceName:o.name,kind,colorKey,...multi&&{levelId:level.id}};scene.add(mesh);
  objects[name]={kind,colorKey,...override,...multi&&{levelId:level.id}};vertices+=geo.attributes.position.count;
- inventory.push({name,sourceName,kind,colorKey,min:b.min.toArray(),max:b.max.toArray(),triangles:count,vertices:geo.attributes.position.count,sourceMaterials:mats,sourceId:o.userData?.ID??null,...multi&&{levelId:level.id},...classification});
- if(kind==='wall'||kind==='door')level.sections.push({name,segments:slice(geo,level.height)});
+ inventory.push({name,sourceName:o.name,kind,colorKey,min:b.min.toArray(),max:b.max.toArray(),triangles:count,vertices:geo.attributes.position.count,sourceMaterials:mats,sourceId:o.userData?.ID??null,...multi&&{levelId:level.id},...classification});
+ if(kind==='wall'||kind==='door'){
+  const segments=slice(geo,level.height);
+  if(!pdf||segments.length)level.sections.push({name,segments});
+ }
 });
 for(const name of boxNames)assert(usedProxies.has(name),`Unknown boxProxies mesh: ${name}`);
 for(const spec of cfg.supplements||[]){
@@ -166,7 +188,7 @@ for(const spec of additions){
   assert(part&&['box','cylinder','crown'].includes(part.shape),`${name}: expected box, cylinder or crown`);
   assert(!Object.hasOwn(objects,name),`${key}: mesh name already exists: ${name}`);
   const kind=part.kind??'furniture',colorKey=part.colorKey??'base',level=levelFor(part.levelId??spec.levelId,name);
-  assert(['furniture','door','wall','glass','floor','plant'].includes(kind),`${name}: invalid kind`);
+  assert(['furniture','door','window-frame','wall','glass','floor','plant'].includes(kind),`${name}: invalid kind`);
   assert(xyz(part.center)&&xyz(part.size)&&part.size.every(n=>n>0),`${name}: invalid center or size`);
   const [w,h,d]=part.size;
   const geo=part.shape==='box'?new THREE.BoxGeometry(w,h,d):part.shape==='crown'
@@ -189,10 +211,13 @@ for(const spec of additions){
   }
 }
 assert(inventory.length,'No mesh geometry found');
+const project=pdf?pdfProject(pdf,cfg,objects):null;
+if(project)assert(!fs.existsSync(path.join(outDir,'data/project.json')),'Use a new PDF staging directory to preserve reviewed project data');
 const triangles=inventory.reduce((sum,m)=>sum+m.triangles,0);
 fs.mkdirSync(path.join(outDir,'data'),{recursive:true});fs.mkdirSync(path.join(outDir,'source'),{recursive:true});
 const glb=await new GLTFExporter().parseAsync(scene,{binary:true,onlyVisible:false});fs.writeFileSync(path.join(outDir,'data/model.glb'),Buffer.from(glb));
-const report={schema:'model-import/v1',inputFile:path.basename(input),inputSha256:inputHash,scale:unitScale,offset,sourceUnits:raw.userData.unitScaleFactor,vertices,triangles,meshes:inventory,objects,omittedCeilings,boxProxyMinTriangles:proxyThreshold,simplifiedMaxTriangles:MAX_FURNITURE_TRIANGLES,loaderWarnings:[...new Set(warnings)],modelBytes:glb.byteLength,...multi&&{levels}};
+if(project)fs.writeFileSync(path.join(outDir,'data/project.json'),JSON.stringify(project,null,2));
+const report={schema:'model-import/v1',...pdf&&{sourceType:'pdf'},inputFile:path.basename(input),inputSha256:inputHash,scale:unitScale,offset,sourceUnits:raw.userData.unitScaleFactor,vertices,triangles,meshes:inventory,objects,omittedCeilings,boxProxyMinTriangles:proxyThreshold,simplifiedMaxTriangles:MAX_FURNITURE_TRIANGLES,loaderWarnings:[...new Set(warnings)],modelBytes:glb.byteLength,...multi&&{levels}};
 const wallSections=multi?{levels:[...byLevel.values()].map(({id,height,sections})=>({id,height,sections}))}:{height:floorY+cutHeight,sections:byLevel.get(undefined).sections};
 fs.writeFileSync(path.join(outDir,'source/model-import.json'),JSON.stringify(report,null,2));fs.writeFileSync(path.join(outDir,'source/wall-sections.json'),JSON.stringify(wallSections));
 console.log(JSON.stringify({meshes:inventory.length,bodyProxies:inventory.filter(m=>m.proxy).length,highMeshNeedsClassification:inventory.filter(m=>m.highMeshReason==='needs-classification').length,triangles,scale:unitScale,glbBytes:glb.byteLength,kinds:inventory.reduce((a,m)=>(a[m.kind]=(a[m.kind]||0)+1,a),{}),loaderWarnings:report.loaderWarnings.length}));

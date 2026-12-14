@@ -6,6 +6,7 @@
 
 ```json
 {
+  "schema":"interior-presentation/v1",
   "title":"项目名称",
   "subtitle":"项目说明",
   "model":"data/model.glb",
@@ -40,7 +41,7 @@
 
 ## 导入配置
 
-`import_model.mjs input.fbx projectDir [import.json]`
+`import_model.mjs <input.fbx|input.obj|white.json> projectDir [import.json]`。PDF 中间模型的房间与图纸配置见 [PDF 交接](pdf-handoff.md)。
 
 import.json含scale、offset:[x,y,z]、cutHeight、objects、supplements、fixtures。objects按原模型名称覆盖AI审核后的kind/colorKey/outline，脚本自动分类只是候选。
 
@@ -72,7 +73,7 @@ import.json含scale、offset:[x,y,z]、cutHeight、objects、supplements、fixtu
 }
 ```
 
-把以上字段合入项目 `source/import.json`，照常运行导入命令。脚本将补建部件写入网页使用的 GLB，同时在 `source/model-import.json` 标记 `added`、`additionId` 和图面依据。生成或更新网页配置时，把导入报告的 `objects` 同步到 `data/project.json`；验收脚本会检查两处记录和 GLB 节点。部件默认 `kind: furniture`，与墙体一起参与单层裁切；按实际用途可指定 `wall`、`door`、`glass` 或 `floor`。新的配置不影响已使用 `supplements` 或 `fixtures` 的项目。
+把以上字段合入项目 `source/import.json`，照常运行导入命令。脚本将补建部件写入网页使用的 GLB，同时在 `source/model-import.json` 标记 `added`、`additionId` 和图面依据。生成或更新网页配置时，把导入报告的 `objects` 同步到 `data/project.json`；验收脚本会检查两处记录和 GLB 节点。部件默认 `kind: furniture`，与墙体一起参与单层裁切；按实际用途可指定 `wall`、`door`、`window-frame`、`glass` 或 `floor`。新的配置不影响已使用 `supplements` 或 `fixtures` 的项目。
 
 ## 夜景光源
 
@@ -110,19 +111,9 @@ import.json含scale、offset:[x,y,z]、cutHeight、objects、supplements、fixtu
 Node 依赖：three@0.172.0、meshoptimizer（只用于导出减面）、puppeteer-core。Python几何封口依赖shapely，PDF分析可用pymupdf。默认制作流程不依赖 Blender：Node.js 和 Meshoptimizer 负责网格简化与 GLB 导出；需要生成剖切封口时使用 Python 和 Shapely。只有特殊模型预处理才考虑 Blender。打开已导出的双击版只需浏览器。
 
 - Blender 减面脚本可附加 `config.json`：`objects` 提供已审核的类别，`keep` 点名保护网格，`boxProxies` 点名允许替换为体块的软装，`decimate` 允许审核过的灯饰或家具按轮廓进一步精简。Blender 输入、输出和报告路径必须不同。
-- `import_model.mjs` 根据源三角面数检测高面网格，默认将已在 `objects` 标为 `furniture` 且 **超过 1,000 三角面**的物体用 Meshoptimizer 简化到 **不超过 100 面**，无需 Blender。保留主要斜面、弧线、开口和外沿。沿用 `boxProxyMinTriangles` 调整门槛，设为 `false` 仅关闭自动简化；`boxProxies` 仅用于主动指定的 12 面方块，`objects[name].keepGeometry: true` 可保留指定原几何，不影响显式点名。
-- 高面构件还未分类时，导入报告标记 `needs-classification`，验收会报错，避免把合并的结构或跨房间网格误换成盒体。已分类的墙、楼板、门窗等保留原轮廓。体块优先沿用原网格方向；如会撑大世界坐标下的占地，则以实测范围为准。
-- 原高面几何只在导出时参与简化，不加入 GLB；简化结果只保留实际使用的顶点。验收核对普通简化件不超过 100 面、点名方块为 12 面。离线 HTML 和 ZIP 使用同一 GLB，原始 FBX/OBJ 单独保留。
-
-建议命令顺序：
-
-1. 检查原模型与平面，写项目import/房间对齐数据。
-2. 统计高面构件并核对类别；合并了多个物体或损坏的源网格才考虑先用 Blender 拆分或修复。
-3. 用 import_model.mjs 直接完成保形简化、转换及补建，核对源模型单位。
-4. 运行build_caps.py projectDir，生成真实墙截面封口。
-5. 写data/project.json并复制templates与lib。
-6. 启动静态服务，运行capture.mjs URL screenshotsDir。
-7. 亲自看图，进行鼠标和触屏交互回归；结果和未验证内容随项目交付。
+- 单件源网格严格超过 **1500 三角面**且审核为非结构 `furniture` 时，Meshoptimizer 尝试保形减至 100 面以内。无法满足边界校验则保留原件。旧 `boxProxyMinTriangles` 数字不再覆盖阈值，`false` 关闭本轮全部简化，适合原形比对。`boxProxies` 仅对满足条件的点名软装生成 12 面方块。`keep` 与 `objects[name].keepGeometry: true` 优先。
+- `door`、`window-frame`、`glass`、墙板、楼梯及框架一律保留。对象名、父级或材质有门窗结构提示时，即使标错为家具也跳过。对无语义编号或混合网格，按原图与真实几何确认后再分类，无法拆分就保护整件。门窗若原本合并，先按实际材质面拆出框与玻璃。未确认类别的高面网格保留并标记 `needs-classification`，发布前须核对。
+- `scripts/check_simplification.mjs` 可对照简化前后报告。`node scripts/test_simplification.mjs <新测试目录>` 测试 1499、1500、1501 面以及门窗保护。仅打包交付所用 GLB。完整导出顺序见[制作流程](model-workflow.md)。
 
 Windows路径、Blender位置、Node/Python可执行文件从当前环境查明，不复制旧项目的绝对路径。
 

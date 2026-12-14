@@ -2,7 +2,9 @@ import { Box3, BoxGeometry, BufferGeometry, Float32BufferAttribute, Vector3 } fr
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 
+export const SIMPLIFY_THRESHOLD = 1500;
 export const MAX_FURNITURE_TRIANGLES = 100;
+export const structureHint = /门|窗|玻璃|幕墙|洞口|过梁|楼梯|栏杆|墙体|楼板|door|window|glaz|glass|frame|mullion|transom|jamb|sash|sill|lintel|opening|stair|railing|wall|slab|curtain.?wall/i;
 
 export async function prepareFurnitureSimplifier() {
   if (!MeshoptSimplifier.supported) throw new Error('Furniture simplification requires Node.js with WebAssembly');
@@ -10,6 +12,7 @@ export async function prepareFurnitureSimplifier() {
 }
 
 export function simplifyFurniture(source, transform, name) {
+  if ((source.index?.count ?? source.attributes.position.count)/3 <= SIMPLIFY_THRESHOLD || structureHint.test(name)) return null;
   // Weld positions without material/UV seams so rounded profiles remain connected.
   const working = new BufferGeometry();
   working.setAttribute('position', source.getAttribute('position').clone());
@@ -43,11 +46,8 @@ export function simplifyFurniture(source, transform, name) {
     const bordered = collapse(['Permissive', 'PreserveFolds', 'LockBorder']);
     if (usable(bordered)) reduced = bordered;
   }
-  // Some disconnected details defeat edge collapse; spatial reduction still follows the input shape.
-  if (!reduced.length || reduced.length > target) {
-    reduced = MeshoptSimplifier.simplifySloppy(indices, positions, 3, locks, target, 1)[0];
-  }
-  if (!reduced.length || reduced.length > target) throw new Error(`Could not simplify ${name} to ${MAX_FURNITURE_TRIANGLES} triangles`);
+  // Never trade the footprint or a locked boundary for a face budget.
+  if (!usable(reduced)) return null;
   const [remap, count] = MeshoptSimplifier.compactMesh(reduced);
   const output = new Float32Array(count * 3);
   for (let i = 0; i < remap.length; i++) {

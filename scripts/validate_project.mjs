@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {SIMPLIFY_THRESHOLD,MAX_FURNITURE_TRIANGLES,structureHint} from './simplify_furniture.mjs';
 
 // Read-only geometry audit. Only debug/project-validation.json is written.
 const finite = Number.isFinite;
@@ -66,10 +67,15 @@ if(project){
    levels.set(l.id,l);elevations.add(l.floorY);
   }
   for(const [label,config] of [['import config',cfg],['import report',imported]])if(config){
-   if(!Array.isArray(config.levels)||config.levels.length!==levels.size||[...levels.values()].some(l=>!config.levels.some(v=>v?.id===l.id&&v.floorY===l.floorY)))add('error','level-import','Project level elevations differ from '+label);
+   if(config===cfg && imported?.sourceType==='pdf' && !config.levels)continue;
+    if(!Array.isArray(config.levels)||config.levels.length!==levels.size||[...levels.values()].some(l=>!config.levels.some(v=>v?.id===l.id&&v.floorY===l.floorY)))add('error','level-import','Project level elevations differ from '+label);
   }
  }
- const plans=project.plans??{};
+     const plans=project.plans??{};
+  if(imported?.sourceType==='pdf') {
+    for(const id of multi?levels.keys():['default'])if(!plans[id])add('error','missing-pdf-plan','Every PDF floor needs its corresponding plan',{id});
+    for(const room of Array.isArray(project.rooms)?project.rooms:[])if(!Array.isArray(room.cropPolygon)||room.cropPolygon.length<3||room.cropPolygon.length>64||!room.cropPolygon.every(point))add('error','pdf-room-crop','Check exterior wall and opening crop',{id:room.id});
+  }
   if(typeof plans!=='object'||Array.isArray(plans))add('error','plan-spec','plans must map floor IDs (or default for a single floor) to local transparent PNGs');
   else for(const [id,plan] of Object.entries(plans)){
    if(!(multi?levels.has(id):id==='default'))add('error','plan-level','Plan key must match a floor ID or default for a single floor',{id});
@@ -140,13 +146,25 @@ if(project){
     const unclassifiedHigh=(imported?.meshes??[]).filter(mesh=>mesh.highMeshReason==='needs-classification').map(mesh=>mesh.name);
     if(proxies.length>simplifiedCount)metrics.boxProxies=proxies.length-simplifiedCount;
     if(unclassifiedHigh.length)add('error','high-mesh-classification','Classify dense source meshes before approving the web export',{names:unclassifiedHigh});
-    for(const mesh of proxies){
+              for(const mesh of imported?.meshes??[]){
+      const spec=objects[mesh.name];
+      const protectedPart=mesh.protectedGeometry || mesh.kind!=='furniture' || spec?.keepGeometry || spec?.kind!=='furniture' ||
+        [mesh.name,mesh.sourceName,...mesh.sourceMaterials??[]].some(s=>s && structureHint.test(s));
+      if(mesh.proxy && (protectedPart || !(mesh.sourceTriangles>SIMPLIFY_THRESHOLD)))add('error','unsafe-proxy','Only reviewed non-structural objects above 1500 triangles may be reduced',{name:mesh.name});
+      if(!protectedPart && !(mesh.sourceTriangles<=SIMPLIFY_THRESHOLD))continue;
+      const node=nodesByName.get(mesh.name);
+      const parts=gltf.meshes?.[node?.mesh]?.primitives??[];
+      const actual=parts.reduce((n,p)=>n+gltf.accessors[p.indices??p.attributes.POSITION].count/3,0);
+      if(!node || !actual || actual!==(mesh.sourceTriangles??mesh.triangles) || mesh.kind!==spec?.kind)
+        add('error','preserved-component','Missing, reduced or reclassified protected geometry',{name:mesh.name,actual});
+     }
+     for(const mesh of proxies){
      const primitives=gltf.meshes?.[nodesByName.get(mesh.name)?.mesh]?.primitives??[];
      const faces=primitives.reduce((sum,p)=>sum+((p.mode??4)===4?(gltf.accessors[p.indices??p.attributes.POSITION]?.count??NaN)/3:NaN),0);
      if(mesh.proxy==='box'&&(faces!==12||mesh.triangles!==12))add('error','box-proxy-geometry','Web box proxy must export exactly 12 triangles',{name:mesh.name,faces});
       if(mesh.proxy==='simplified'){
        const compact=primitives.every(p=>gltf.accessors[p.attributes.POSITION]?.count<=(gltf.accessors[p.indices]?.count??0));
-       if(!(faces>=1&&faces<=100&&faces===mesh.triangles&&compact))add('error','simplified-geometry','Simplified furniture must contain 1–100 triangles with compact vertex data',{name:mesh.name,faces});
+       if(!(faces>=1&&faces<=MAX_FURNITURE_TRIANGLES&&faces===mesh.triangles&&compact))add('error','simplified-geometry','Simplified furniture must contain 1–100 triangles with compact vertex data',{name:mesh.name,faces});
       }
     }
    for(const [name,part] of expectedParts){

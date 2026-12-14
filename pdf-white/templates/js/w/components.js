@@ -50,7 +50,7 @@ function buildDoor(d, M, parent, floor, floorY = 0) {
   if (d.kind === 'swing') {
     const pivot = new THREE.Group(); pivot.name = 'door-' + d.id;
     pivot.position.set(d.hinge[0], yBase, d.hinge[1]);
-    let w = d.width, aClosed = d.angleClosed, aOpen = d.angleOpen;
+    let w = d.width, aClosed = d.angleClosed, aOpen = d.angleOpen ?? (d.angleClosed + THREE.MathUtils.degToRad(d.open ?? 95));
     if (d.jamb && (w === undefined || aClosed === undefined)) {
       const dx = d.jamb[0] - d.hinge[0], dz = d.jamb[1] - d.hinge[1];
       w = Math.hypot(dx, dz);
@@ -114,6 +114,15 @@ function buildDoor(d, M, parent, floor, floorY = 0) {
       }
     };
   }
+  // Keep the two jambs and head separate from the leaf, including on glass doors.
+  const a = d.hinge || d.from || d.a;
+  const b = d.jamb || d.other || d.to || d.b || [a[0]+d.width*Math.cos(d.angleClosed),a[1]+d.width*Math.sin(d.angleClosed)];
+  const length = Math.hypot(b[0]-a[0], b[1]-a[1]);
+  if (!(length > 0.1 && h > 0.1)) throw new Error(`Invalid opening for door ${d.id}`);
+  const u = (b[0]-a[0])/length, v = (b[1]-a[1])/length;
+  const w = d.frameWidth ?? 0.035, t = d.frameDepth ?? 0.09;
+  const jamb = (p,sign) => bar(p,[p[0]+sign*u*w,p[1]+sign*v*w],yBase,yBase+h,t);
+  parent.add(mk(merge([jamb(a,1),jamb(b,-1),bar(a,b,yBase+h-w,yBase+h,t)]), M.frame, {name:'frames',comp}));
   ctl.apply(0);
   return ctl;
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "WhiteModelData",
-  "description": "Project geometry schema consumed by the Three.js gallery white-model viewer (data/white.json).",
+  "description": "Intermediate geometry for scripts/import_model.mjs. Use the root presentation template for all delivery.",
   "type": "object",
   "required": ["meta", "levels", "floors"],
   "properties": {
@@ -37,13 +37,13 @@
           "walls": { "type": "array", "description": "Closed 2D loops for solid structural/partition walls (never include thin glass partitions)." },
           "low": { "type": "array", "description": "Optional half-height solid walls (1.05 m)." },
           "platforms": { "type": "array", "description": "Optional raised platforms (地台): { rect:[x0,z0,x1,z1] | loop, h, step?:[x0,z0,x1,z1] }." },
-          "windows": { "type": "array", "description": "Silled exterior windows: { a:[x,z], b:[x,z], sill, top, t } — renders sill wall, blue-capped header, 5 cm stone sill, mullions & glazing." },
+          "windows": { "type": "array", "description": "Silled exterior windows: { a:[x,z], b:[x,z], sill, top, t } — renders sill wall, header, 5 cm stone sill, mullions & glazing." },
           "glass": { "type": "array", "description": "Full-height glazing line segments [x0, z0, x1, z1]." },
           "glassPartitions": { "type": "array", "description": "Frameless 1.2 cm bathroom/interior glass partitions [x0, z0, x1, z1, optionalH] kept separate from solid walls." },
           "furniture": { "type": "array", "description": "Gallery furniture tuples [type, x, z, L, W, angleRad, backSign] derived from CAD via scripts/furn.mjs." },
           "doors": { "type": "array", "description": "Articulated door specs (kind: swing | double | slide | pocket | garage)." },
           "curtains": { "type": "array", "description": "Double-layer pleated curtain tracks { id, a, b, n, y0, y1 } — MUST match real glazing and lie inside floor.inner." },
-          "headers": { "type": "array", "description": "Solid concrete lintels above doorways and full-height sliding doors (auto-capped with Klein-blue halftone)." },
+          "headers": { "type": "array", "description": "Solid concrete lintels above doorways and full-height sliding doors." },
           "rail": { "type": "array", "description": "Continuous glass balustrades (array of polylines [[x,z], ...])." },
           "lights": {
             "type": "array",

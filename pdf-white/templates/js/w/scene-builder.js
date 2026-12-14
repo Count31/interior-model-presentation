@@ -81,7 +81,7 @@ function buildStyleDGreenery(trees, shrubs, planterBeds, yDefault, clear, M, see
   }
   const fg = fol.geometry();
   if (fg.solid) g.add(mesh(fg.solid, M.moss, { name: 'moss' }));
-  if (fg.cards) {
+  if (fg.cards && M.leaf) {
     const cm = mesh(fg.cards, M.leaf, { name: 'leaf-cards' });
     cm.customDepthMaterial = leafDepthMaterial();
     g.add(cm);
@@ -133,7 +133,7 @@ function buildWindows(winList, y0, yc, M, parent, cap, sectionCap, cutY) {
   if (sectionQuads.length) sectionCap.add(mesh(capQuads(sectionQuads, cutY), M.cut, { cast: false, name: 'cut' }));
 }
 
-export function buildGenericFloor(data, f, M, { nextFloor } = {}) {
+export function buildGenericFloor(data, f, M, { nextFloor, individualFurniture = false } = {}) {
   const F = data.floors[f], L = data.levels[f];
   const g = new THREE.Group(); g.name = 'floor-' + f;
   const cap = new THREE.Group(); cap.name = 'cap-' + f;
@@ -179,7 +179,7 @@ export function buildGenericFloor(data, f, M, { nextFloor } = {}) {
     // Only extrude glass segments that aren't already in F.windows
     const segs = F.glass.filter(s => Array.isArray(s) && s.length >= 4);
     const winSet = new Set((F.windows || []).map(w => `${w.a[0]},${w.a[1]},${w.b[0]},${w.b[1]}`));
-    const fullH = segs.filter(s => !winSet.has(`${s[0]},${s[1]},${s[2]},${s[3]}`));
+    const fullH = segs.filter(s => !winSet.has(`${s[0]},${s[1]},${s[2]},${s[3]}`) && !winSet.has(`${s[2]},${s[3]},${s[0]},${s[1]}`));
     if (fullH.length) {
       const gz = glazing(fullH, y0, yc);
       add(mesh(gz.panes, M.glass, { cast: false, recv: false, name: 'glass' }));
@@ -222,7 +222,11 @@ export function buildGenericFloor(data, f, M, { nextFloor } = {}) {
           cabinetSections.push([[-l/2, -w/2], [l/2, -w/2], [l/2, w/2], [-l/2, w/2]].map(([u, v]) => [x + c*u - s*v, z + s*u + c*v]));
         }
       }
-      if (matched !== null) onPlatform.push({ item, h: matched });
+      if (individualFurniture) {
+        const bottom = y0 + (matched ?? 0) + 0.006;
+        add(mesh(furnitureGeometry([item], bottom, { tallTop: yc }), M.furn, { name: 'furniture' }));
+        add(mesh(loungerCushions([item], bottom), M.linen || M.furn, { name: 'cushions' }));
+      } else if (matched !== null) onPlatform.push({ item, h: matched });
       else onMain.push(item);
     }
     if (onMain.length) {

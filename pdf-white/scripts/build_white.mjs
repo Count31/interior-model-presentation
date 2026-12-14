@@ -12,7 +12,7 @@ const config = read(file);
 assert(['flat','duplex','villa'].includes(config.typology),'Specify the confirmed building typology');
 assert(config.floors?.length,'At least one reviewed floor is required');
 assert(config.typology!=='flat'||config.floors.length===1,'Use duplex or villa for more than one floor');
-const payload = {meta:{project:String(config.title||'建筑白模'),typology:config.typology},levels:{},floors:{},labels:[]};
+const payload = {meta:{project:String(config.title||'室内空间汇报'),typology:config.typology},levels:{},floors:{},labels:[]};
 if(config.site)payload.site=config.site;
 for(const f of config.floors){
   const {id,origin,scale,level,layers,reviewed={}}=f;
@@ -41,18 +41,33 @@ for(const f of config.floors){
   let wall=g.extractWalls(wallSegs,null,{closeR:2,minCells:5}).mask;
   for(const polygon of solids)wall=g.OR(wall,g.fillLoops([polygon]));
   const glazing=g.extractGlass(windows,{closeR:1,minCells:4,minLen:.3});
+  if(layers?.doors?.length && pick('doors').some(l=>l.s.length||l.f.length) && !reviewed.doors?.length && !reviewed.doorReview)
+    throw Error(`${id}: mapped door symbols require reviewed.doors or a documented doorReview`);
+  if(windows.length && !reviewed.windows?.length && !(reviewed.glass??glazing.glass).length && !reviewed.windowReview)
+    throw Error(`${id}: window layer produced no windows. Review windows/glass or document windowReview`);
   const barrier=g.OR(wall,g.raster([...windows,...boundary,...(reviewed.openings??[])]));
   const slab=g.inv(g.floodExterior(g.close(barrier,2)));
+  // Reviewed extents take precedence over the padded raster estimate at the jambs.
+  const glass=reviewed.glass??glazing.glass.filter(([x,z,X,Z])=>!(reviewed.windows??[]).some(({a,b})=>
+    Math.min(Math.hypot(x-a[0],z-a[1],X-b[0],Z-b[1]),Math.hypot(x-b[0],z-b[1],X-a[0],Z-a[1]))<.15));
+  if(reviewed.windows?.length || reviewed.glass!==undefined){
+    const cuts=[...glass.map(([x,z,X,Z])=>({a:[x,z],b:[X,Z],t:.2})),...reviewed.windows??[]];
+    for(const {a,b,t=.2} of cuts){
+      const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+      assert(len>=.1 && t>0,`${id}: invalid window span or depth`);
+      const edge=([x,z],k)=>[x-k*dz*t/(2*len),z+k*dx*t/(2*len)];
+      wall=g.ANDNOT(wall,g.fillLoops([[edge(a,-1),edge(b,-1),edge(b,1),edge(a,1)]]));
+    }
+  }else wall=g.ANDNOT(wall,g.dilate(glazing.glassM,1));
+  if(reviewed.openingCuts?.length)wall=g.ANDNOT(wall,g.rectMask(reviewed.openingCuts));
   const inner=g.ANDNOT(slab,wall);
   const innerLoops=g.contours(inner,{minArea:.15});
   assert(innerLoops.length,`${id}: no enclosed interior; review walls, window layer and closure across door openings`);
-  wall=g.ANDNOT(wall,g.dilate(glazing.glassM,1));
-  if(reviewed.openingCuts?.length)wall=g.ANDNOT(wall,g.rectMask(reviewed.openingCuts));
-  const floor={slab:g.contours(slab,{minArea:.3}),inner:innerLoops,walls:g.contours(wall,{minArea:.015}),glass:glazing.glass};
+  const floor={slab:g.contours(slab,{minArea:.3}),inner:innerLoops,walls:g.contours(wall,{minArea:.015}),glass};
   // Upstream OBB candidates still need a category check before delivery.
   const groups=Object.fromEntries(['furn','hiCab','loCab','fixt'].map(k=>[k,pick(k).flatMap(l=>l.s.map(seg))]));
   floor.furniture=reviewed.furniture??toTuples(classify(furniturePieces(groups),id));
-  for(const key of ['windows','glass','glassPartitions','doors','headers','curtains','stairs','rail','roof','lights'])if(reviewed[key]!==undefined)floor[key]=reviewed[key];
+  for(const key of ['low','platforms','windows','glass','glassPartitions','doors','headers','curtains','stairs','rail','roof','lights'])if(reviewed[key]!==undefined)floor[key]=reviewed[key];
   planLights(floor,level,id);
    payload.floors[id]=floor;payload.levels[id]=level;
   for(const label of reviewed.labels??[])payload.labels.push({...label,f:id});
@@ -62,4 +77,4 @@ const target=path.resolve(project,'data/white.json');
 assert(!existsSync(target),'Existing white.json left untouched; build in a review directory first.');
 mkdirSync(path.dirname(target),{recursive:true});
 writeFileSync(target,JSON.stringify(payload,null,2)+'\n');
-console.log(`Built from named vector layers; run validation and inspect the overlay: ${target}`);
+console.log(`Intermediate geometry only: ${target}. Validate and overlay, then run scripts/import_model.mjs on this file and finish the presentation.`);

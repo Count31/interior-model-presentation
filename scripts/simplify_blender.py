@@ -1,6 +1,7 @@
 import bpy
 import json
 import math
+import re
 import sys
 from itertools import product
 from pathlib import Path
@@ -20,9 +21,10 @@ def names_for(key):
         raise ValueError(f'{key} must list mesh names')
     return set(names)
 
-protected = {'wall', 'door', 'glass', 'floor', 'ceiling'}
+structure_hint = re.compile(r'门|窗|玻璃|幕墙|洞口|过梁|楼梯|栏杆|墙体|楼板|door|window|glaz|glass|frame|mullion|transom|jamb|sash|sill|lintel|opening|stair|railing|wall|slab|curtain.?wall', re.I)
+threshold = 1500
 classification = config.get('objects', {})
-keep = names_for('keep') | {n for n, spec in classification.items() if spec.get('kind') in protected}
+keep = names_for('keep') | {n for n, spec in classification.items() if spec.get('keepGeometry') is True}
 boxes = names_for('boxProxies')
 decorative = names_for('decimate')
 if boxes & (keep | decorative):
@@ -100,13 +102,22 @@ for obj in objects:
     before = triangles(original)
     original_bounds = bounds(original, obj.matrix_world) if original.vertices else None
     action, mesh = 'preserved', None
-    if obj.name in boxes:
+    spec = classification.get(obj.name, {})
+    labels = [obj.name, original.name, spec.get('label', '')] + [slot.name for slot in obj.material_slots]
+    parent = obj.parent
+    while parent:
+        labels.append(parent.name)
+        parent = parent.parent
+    eligible = (before > threshold and config.get('boxProxyMinTriangles') is not False
+                and obj.name not in keep and not any(structure_hint.search(str(s)) for s in labels)
+                and (spec.get('kind') == 'furniture' or obj.name in decorative and spec.get('kind') == 'ceiling'))
+    if eligible and obj.name in boxes:
         if obj.modifiers or original.shape_keys or not original_bounds:
             raise ValueError(f'{obj.name}: box proxy requires an ordinary static mesh')
         mesh, action = box_mesh(obj, original_bounds), 'box-proxy'
         if bounds_delta(bounds(mesh, obj.matrix_world), original_bounds) * meters_per_unit > .001:
             raise RuntimeError(f'{obj.name}: proxy changed world bounds by more than 1 mm')
-    elif (obj.name not in keep or obj.name in decorative) and before > 1500 and not obj.modifiers and not original.shape_keys:
+    elif eligible and not obj.modifiers and not original.shape_keys:
         mesh = simplify(obj, before, original_bounds, meters_per_unit)
         action = 'decimate' if mesh else 'preserved-bounds'
     if mesh:
@@ -121,7 +132,7 @@ for obj in objects:
 if 'FINISHED' not in bpy.ops.export_scene.fbx(filepath=str(output), use_selection=False, object_types={'MESH', 'EMPTY'}, add_leaf_bones=False, bake_anim=False, path_mode='AUTO', use_mesh_modifiers=True):
     raise RuntimeError(f'FBX export did not finish: {output}')
 summary = {'source': source.name, 'output': output.name,
-           'method': 'Reviewed soft furnishings use box proxies; other dense meshes collapse from a 1000-triangle target with world bounds checked. Protected meshes remain unchanged.',
+           'method': 'Only reviewed nonstructural meshes above 1500 triangles are eligible. Protected and unknown meshes remain unchanged.',
            'beforeTriangles': sum(r['beforeTriangles'] for r in records),
            'afterTriangles': sum(r['afterTriangles'] for r in records), 'objects': records}
 report.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')

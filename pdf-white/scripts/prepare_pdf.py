@@ -35,13 +35,18 @@ if a.out.is_file() and stamp.is_file():
         pass
 if not cached:
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=a.out.parent) as temp:
-        target = Path(temp) / 'vectors.json'
+    # Inherit the project directory permissions. Windows Python creates private
+    # 0700 temp directories that can block an otherwise authorised child process.
+    with tempfile.NamedTemporaryFile(dir=a.out.parent, suffix='.json', delete=False) as temp:
+        target = Path(temp.name)
+    try:
         result = subprocess.run([sys.executable, str(extractor), str(a.pdf), str(target), '--page', str(a.page)],
                                 capture_output=True, encoding='utf-8', errors='replace')
         if result.returncode:
             sys.exit((result.stderr or result.stdout)[-1200:])
         target.replace(a.out)
+    finally:
+        target.unlink(missing_ok=True)
     stamp.write_text(json.dumps({**key, 'vectors': sha(a.out)}, separators=(',', ':')) + '\n', encoding='utf-8')
 vectors = json.loads(a.out.read_text(encoding='utf-8'))
 layers = {name: {k: len(v.get(k, [])) for k in ('s', 'f', 'p')} for name, v in vectors['layers'].items()}

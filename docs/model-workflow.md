@@ -1,12 +1,16 @@
-# 已有 FBX/OBJ：制作与验收
+# 主题汇报制作与验收
 
-图纸先用 [内置 PDF 流程](pdf-handoff.md) 的 `prepare_pdf.py` 提取。已审核项目数据准备后，运行 `node <技能>/scripts/import_model.mjs <FBX或OBJ> <项目目录> <项目>/source/import.json`，对墙体截面执行 `python <技能>/scripts/build_caps.py <项目目录>`。根据 [数据接口](project-data.md) 写 `data/project.json`；执行 `node <技能>/scripts/stage_viewer.mjs <项目目录>` 填入模板与最少的本地 Three.js 模块，再用 `node <技能>/scripts/export_offline.mjs <项目目录> <交付.html>` 生成双击版。用 `capture.mjs URL 截图目录` 按需截图，首次发布和实现变化后进行浏览器回归。制作依赖在技能目录按锁文件安装，不从套房或三层案例复制浏览器资源。
+先按 [PDF 交接](pdf-handoff.md) 取层。仅 PDF 时完成校准、建模、逐层叠图与房间审核，模型输入选中间 `white.json`。有 FBX/OBJ 时模型输入选原文件。以下步骤共用。
+
+1. 运行 `node <技能>/scripts/import_model.mjs <模型输入> <项目目录> <项目>/source/import.json`，再运行 `python <技能>/scripts/build_caps.py <项目目录>`。
+2. 按[数据接口](project-data.md)完善 `data/project.json`。PDF 建模时导入器已创建该文件，已有模型时根据导入报告创建。逐层渲染透明平面图，配好空间、图文、主题色和灯位。
+3. 运行 `node <技能>/scripts/stage_viewer.mjs <项目目录>`、`node <技能>/scripts/validate_project.mjs <项目目录>`。修复错误后运行 `node <技能>/scripts/export_offline.mjs <项目目录> <交付.html>`，进行断网浏览器回归。制作依赖在技能目录按锁文件安装。
 
 多个独立 FBX 按共同图纸坐标设置各自 `scale`、`offset` 和 `floorY`，分别导入新暂存目录。然后运行 `node <技能>/scripts/merge_floors.mjs <reviewed-floors.json> <项目目录>`；配置示例 `{"cutHeight":1.5,"levels":[{"id":"1F","name":"一层","floorY":0,"dir":"./stage-one"},{"id":"2F","name":"二层","floorY":3.3,"dir":"./stage-two"}]}`。每个 `dir` 相对配置文件，含本层 `data/model.glb`、`source/model-import.json` 和 `source/wall-sections.json`。合并器核对截面标高，写各层 `levelId` 和汇总报告，不猜坐标或改造墙板；合并后生成 `caps.json`。一份 FBX/OBJ 已有全部楼层时，用同一次导入和 `levels` 配置。三层案例的局部墙板适配不能套用到新楼。
 
 ### 1. 盘点与对照
 
-先运行 `node <技能>/scripts/import_model.mjs --inspect <FBX或OBJ> <项目目录> [仅含 scale/offset 的配置]`。它只写 `source/model-inventory.json`（单位、同名对象、边界、材质和面数），不生成 GLB。图模核对需要实际几何时，在独立审核目录用 `import_model.mjs` 临时导出，保留面数以查原形（`boxProxyMinTriangles:false`）；将实际几何顶视与同坐标的 PDF 矢量叠合，不能把对象外包框当精确轮廓。保存输入 SHA-256、单位、对象与对齐证据，核对比例、方向、镜像和至少三个独立特征点。
+按需运行 `node <技能>/scripts/import_model.mjs --inspect <模型输入> <项目目录> [仅含 scale/offset 的配置]`。它只写 `source/model-inventory.json`（单位、同名对象、边界、材质和面数），不生成 GLB。图模核对需要实际几何时，在独立审核目录用 `import_model.mjs` 临时导出，保留面数以查原形（`boxProxyMinTriangles:false`）；将实际几何顶视与同坐标的 PDF 矢量叠合，不能把对象外包框当精确轮廓。保存输入 SHA-256、单位、对象与对齐证据，核对比例、方向、镜像和至少三个独立特征点。
 
 - FBX `UnitScaleFactor` 是每单位对应厘米，换米为 `factor * 0.01`；重导出可能改变单位，必须重新验证。
 - OBJ单位不明确时需显式scale。
@@ -17,7 +21,8 @@
 
 ### 2. 减面与模型整理
 
-- 先统计源网格的三角面数并核对类别。默认把每个 **超过 1,000 三角面**且已确认为家具、软装或非结构饰物的网格简化到 **不超过 100 面**，优先保留扶手开口、枕头斜面、座椅靠背、床单外沿等能辨认形状的特征；只有明确点名的构件才用 12 面方块。墙、楼板、门窗、楼梯和关键开口不自动简化；跨物体的合并网格先拆分或核对。标为 `ceiling` 的吊顶随模型导入，渲染仅在多层整栋全景显示；要求某项目省略时，明确设置 `omitCeilings: true`。
+- 按独立单体原始三角面计数。≤1500 面保持原几何，>1500 面的已确认非结构家具、软装或饰物才保形简化。目标沿用 100 面以内，保形失败保留原件并记录。显式 12 面方块也受门槛和保护规则约束，只用于点名的简单软装。不得合并多个单体凑面数。
+- 保留墙、楼板、楼梯、门窗、栏杆和开口的原始结构，包括门窗框、门扇、横竖梃、窗台、过梁及独立玻璃。几何与家具混合时先拆分，不确定就保留。吊顶仅多层整栋全景显示，确需省略时用 `omitCeilings: true`。
 - **默认不要求安装 Blender。** 使用 Node.js 运行 `scripts/import_model.mjs`，由 Meshoptimizer 保形减面并导出 GLB。导入报告会列出未分类的高面网格，交付前必须确认其类别；确有必要时可对指定轮廓保留原几何。只有源模型需要拆分、修复，或自动减面无法保住关键轮廓时，才考虑用 Blender 或其他建模工具预处理。
 - 核对面数、占地、上下界和典型视角轮廓。导出 GLB 和离线 HTML 只含简化后的网格，被替换的原网格不随包交付；原始 FBX/OBJ 单独保留，不覆盖、不删除。
 - `import_model.mjs`合并重复顶点、丢弃原写实材质/贴图、保留静态几何导出GLB；输出input hash及转换报告。
@@ -70,12 +75,12 @@
 - 将夜景顶视与平面叠合，逐盏核对同层房间、灯具符号或功能点、照射范围；无依据处不加灯。
 - 单房间不漏邻室，不切掉重要造型；近墙透明不误伤家具。
 - 三档明暗干净，软装减面没有碎线、塌陷或轮廓丢失。
-- 用 `scripts/validate_project.mjs` 核对 GLB 中每个自动简化件实际不超过 100 个三角面、点名方块为 12 面，并确认未打包被替换的原始网格。
+- 用 `scripts/validate_project.mjs` 核对每个简化件原始面数严格大于 1500，检查门窗等受保护节点的类别、实际面数与导入记录。结合原图与全高视角逐个核对净口、框、横竖梃、门扇、窗台与玻璃。缺件、封洞、整窗透明或丢框须恢复原件重导。
 - 空间图文关联正确，缺资料未编造。
 
 Chrome截图可能报告ReadPixels驱动性能提示；将其与真实Shader/WebGL错误分开记录，不为达成“零警告”直接屏蔽日志。真实渲染错误必须修复。
 
-交付离线依赖项目包、打开方式、分析/补建/减面说明和可核对截图。启动的本地服务须明确用途和停止方式，不把它描述为仍在建模。红圈精修修改数据/处理脚本并重拍对应视角。
+交付可双击的单文件 HTML、打开方式、分析/补建/减面说明和可核对截图。启动的本地服务须明确用途和停止方式，不把它描述为仍在建模。红圈精修修改数据/处理脚本并重拍对应视角。
 
 ## 复用与缓存
 
