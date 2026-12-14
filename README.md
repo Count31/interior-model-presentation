@@ -1,6 +1,8 @@
 # 室内交互汇报 Skill
 
-**修改版 · 统一主题交付**
+**[直接下载修复版 Skill（ZIP）](https://github.com/Count31/interior-model-presentation/releases/latest/download/interior-model-presentation.zip)**　·　[查看版本说明](https://github.com/Count31/interior-model-presentation/releases/latest)
+
+升级时请先备份并移出旧版技能目录，再放入解压后的完整文件夹，避免保留旧的白模网页入口。
 
 带命名图层的矢量 PDF 可以直接作为输入。白模模块只负责提取与建模。它生成的模型和已有 FBX／OBJ 都进入同一个室内汇报模板，支持房间点选、艺术配色、楼层切换、日夜、顶视、平面图和离线查看。只对超过 1500 三角面的已确认非结构单体尝试减面，保留门窗结构与洞口。
 
